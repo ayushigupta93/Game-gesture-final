@@ -1,0 +1,126 @@
+import cv2
+import mediapipe as mp
+import pyautogui
+
+print("📸 Checking webcam...")
+
+# Open the webcam
+camera = cv2.VideoCapture(0)
+if not camera.isOpened():
+    print("ERROR: Webcam not detected.")
+    exit()
+else:
+    print("Webcam ready! Launching gesture control...")
+
+# Setup MediaPipe Hands
+mp_hands = mp.solutions.hands
+hands_detector = mp_hands.Hands(max_num_hands=1, min_detection_confidence=0.7)
+mp_draw = mp.solutions.drawing_utils
+
+def fingers_up(landmarks):
+    """
+    Returns a list of fingers that are up:
+    1 = finger is up, 0 = finger is down
+    Order: Thumb, Index, Middle, Ring, Pinky
+    """
+    fingers = []
+
+    # Thumb
+    if landmarks[4][0] > landmarks[3][0]:
+        fingers.append(1)
+    else:
+        fingers.append(0)
+
+    # Index finger
+    if landmarks[8][1] < landmarks[6][1]:
+        fingers.append(1)
+    else:
+        fingers.append(0)
+
+    # Middle finger
+    if landmarks[12][1] < landmarks[10][1]:
+        fingers.append(1)
+    else:
+        fingers.append(0)
+
+    # Ring finger
+    if landmarks[16][1] < landmarks[14][1]:
+        fingers.append(1)
+    else:
+        fingers.append(0)
+
+    # Pinky finger
+    if landmarks[20][1] < landmarks[18][1]:
+        fingers.append(1)
+    else:
+        fingers.append(0)
+
+    return fingers
+
+previous_action = None
+
+while True:
+    # Read frame from webcam
+    ret, frame = camera.read()
+    if not ret:
+        break
+
+    # Flip frame (mirror view)
+    frame = cv2.flip(frame, 1)
+    h, w, _ = frame.shape
+
+    # Convert to RGB for MediaPipe
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+    # Detect hands
+    results = hands_detector.process(rgb)
+
+    # Default action
+    action = None
+
+    # If a hand is detected
+    if results.multi_hand_landmarks:
+        hand = results.multi_hand_landmarks[0]  # first hand
+        mp_draw.draw_landmarks(frame, hand, mp_hands.HAND_CONNECTIONS)
+
+        # Get landmarks positions
+        landmarks = [(int(lm.x * w), int(lm.y * h)) for lm in hand.landmark]
+
+        # Check which fingers are up
+        fingers = fingers_up(landmarks)
+
+        # Detect gestures
+        if fingers == [0, 1, 0, 0, 0]:      # Index finger up
+            action = 'right'
+        elif fingers == [0, 1, 1, 0, 0]:    # Index + middle finger
+            action = 'left'
+        elif fingers == [0, 0, 0, 0, 0]:    # All fingers down
+            action = 'down'
+        elif fingers == [1, 1, 1, 1, 1]:    # All fingers up
+            action = 'up'
+
+    # Press or release keys
+    if action != previous_action:
+        if previous_action:
+            pyautogui.keyUp(previous_action)
+        if action:
+            pyautogui.keyDown(action)
+        previous_action = action
+
+    # Show current action on screen
+    cv2.putText(frame, f"Action: {action or 'None'}", (10, 40),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (0,255,0), 2)
+
+    # Display frame
+    cv2.imshow("Hand Gesture Control", frame)
+
+    # Quit on 'q' or ESC
+    if cv2.waitKey(1) & 0xFF in [27, ord('q')]:
+        break
+
+# Release any pressed key on exit
+if previous_action:
+    pyautogui.keyUp(previous_action)
+
+camera.release()
+cv2.destroyAllWindows()
